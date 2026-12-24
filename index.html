@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>5:20 前收口 · Close by 5:20</title>
+<style>
+:root{--ink:#20242b;--paper:#f6f1e7;--card:#fffdf8;--blue:#244a73;--red:#b23a2e;--gold:#c9922e;--green:#3f7a52;--mut:#6d6a61}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--paper);color:var(--ink)}
+.wrap{max-width:880px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+h1{font-size:28px;margin:4px 0 6px}.sub{color:var(--mut);line-height:1.55;max-width:620px}
+button{font:inherit;cursor:pointer;border:1px solid #c9c0ab;background:#fff;border-radius:10px;padding:7px 12px}
+button:hover:not(:disabled){border-color:var(--blue)}button:disabled{opacity:.42;cursor:not-allowed}
+.bar{position:sticky;top:0;background:var(--paper);padding:12px 0 10px;z-index:2;border-bottom:1px solid #ddd2ba}
+.clock{font-size:30px;font-weight:750;font-variant-numeric:tabular-nums}.clock.late{color:var(--red)}
+.meter{height:10px;background:#e4dac4;border-radius:99px;overflow:hidden;margin:8px 0}.meter i{display:block;height:100%;background:var(--blue);transition:width .3s}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.grow{flex:1}
+#msg{min-height:24px;color:var(--blue);font-weight:600;margin-top:6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin-top:16px}
+.card{background:var(--card);border:1px solid #ddd2ba;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.card.archived{opacity:.45}.card.chosen{outline:3px solid var(--green)}
+.card h3{margin:0;font-size:18px}.desc{color:#45413a;line-height:1.5;min-height:44px}
+.stats{display:flex;gap:6px;flex-wrap:wrap}.pill{background:#efe7d3;border-radius:99px;padding:3px 9px;font-size:13px}
+.risk{background:#fbeae7;border-radius:10px;padding:8px 10px;line-height:1.45;font-size:14px}
+.owner{font-size:14px;color:var(--green);font-weight:650}
+.card .row{margin-top:auto}
+.primary{background:var(--blue);color:#fff;border-color:var(--blue);font-weight:700}
+.danger{color:var(--red)}
+#result{display:none;background:#fff;border:2px solid var(--gold);border-radius:16px;padding:18px;margin-top:18px;line-height:1.65}
+#result h2{margin:0 0 8px}.score{font-size:34px;font-weight:800}
+footer{color:var(--mut);font-size:13px;margin-top:22px;line-height:1.6}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div><h1 id="title"></h1><div class="sub" id="intro"></div></div>
+  <button id="langBtn" type="button"></button>
+</header>
+
+<div class="bar">
+  <div class="row"><span class="clock" id="clock">4:00</span><span id="left"></span><span class="grow"></span>
+  <button id="cheerBtn" type="button"></button>
+  <button id="closeBtn" class="primary" type="button"></button>
+  <button id="resetBtn" type="button"></button></div>
+  <div class="meter"><i id="meterFill" style="width:100%"></i></div>
+  <div id="msg" aria-live="polite"></div>
+</div>
+
+<div class="grid" id="grid"></div>
+<section id="result"></section>
+<footer id="foot"></footer>
+</div>
+
+<script>
+"use strict";
+const BUDGET=80; // 4:00 -> 5:20
+const CARDS=[
+ {id:"fridge",heat:6,feas:9,orig:8,cost:10,riskPenalty:0,
+  zh:{name:"《给冰箱贴一张值班表》",desc:"谁半夜开冰箱、拿了什么，冰箱自己记账，天亮生成一句话日报。",risk:"风险低：纯本地小样，不依赖任何账号。",owner:"主做：记账的人 · 盲测：没看过说明的人"},
+  en:{name:"A Duty Roster for the Fridge",desc:"The fridge logs who opened it at night and what they took, then writes a one-line morning report.",risk:"Low risk: a purely local demo, no accounts needed.",owner:"Owner: the ledger keeper · Blind tester: someone who has not seen the brief"}},
+ {id:"fog",heat:9,feas:5,orig:7,cost:20,riskPenalty:14,
+  zh:{name:"《冬夜窗雾画布》",desc:"在结雾的玻璃上画画，画完雾会慢慢把画吃掉，只留一小块。",risk:"风险：雾效在低端机上掉帧，48 小时可能只剩静态版。",owner:"主做：管画面的人 · 盲测：第一次打开的人"},
+  en:{name:"Winter Window-Fog Canvas",desc:"Draw on fogged glass; the fog slowly eats the drawing, leaving one small patch.",risk:"Risk: the fog effect drops frames on low-end devices; in 48 hours it may shrink to a static version.",owner:"Owner: the visuals person · Blind tester: a first-time opener"}},
+ {id:"echo",heat:8,feas:7,orig:9,cost:20,riskPenalty:6,
+  zh:{name:"《把回声排成队》",desc:"录一句话，屋里九个角落依次把最后一词还给你，顺序错了就重来。",risk:"风险：录音权限在部分浏览器里要多一步授权。",owner:"主做：管声音的人 · 盲测：没听过原句的人"},
+  en:{name:"Line Up the Echoes",desc:"Record one sentence; nine corners of the room return its last word in order. Wrong order, start over.",risk:"Risk: microphone permission needs an extra step in some browsers.",owner:"Owner: the sound person · Blind tester: someone who never heard the sentence"}},
+ {id:"monster",heat:7,feas:4,orig:6,cost:25,riskPenalty:18,
+  zh:{name:"《每天多一只怪物》",desc:"守一间屋子，每天多一只脾气不同的怪物，第七天它们一起算账。",risk:"风险：七天内容量太大，48 小时只能做三天压缩版，结局容易没变化。",owner:"主做：定规则的人 · 盲测：没参与讨论的人"},
+  en:{name:"One More Monster a Day",desc:"Guard one room; a new monster with a new temper arrives daily, and on day seven they settle accounts together.",risk:"Risk: seven days of content is too much; in 48 hours only a three-day cut fits, and endings may not visibly change.",owner:"Owner: the rules person · Blind tester: someone outside the discussion"}},
+ {id:"dumpling",heat:9,feas:8,orig:5,cost:10,riskPenalty:4,
+  zh:{name:"《猜是谁包的饺子》",desc:"先看九个人包法，上桌凭外形猜是谁包的，再咬开验证。",risk:"风险：时令题材，过了节就凉；且群里多数人已看过说明，盲测者难找。",owner:"主做：管画面的人 · 盲测：没看过包法的人"},
+  en:{name:"Guess Who Wrapped This Dumpling",desc:"Watch nine wrapping styles, then guess the maker from the shape before biting in.",risk:"Risk: seasonal topic that cools after the festival; most of the group has seen the brief, so blind testers are scarce.",owner:"Owner: the visuals person · Blind tester: someone who has not seen the wrapping"}},
+ {id:"ledger",heat:5,feas:9,orig:7,cost:10,riskPenalty:0,
+  zh:{name:"《谁还没交作业》",desc:"一张只显示「交了/没交」的名单，不催、不评，过了点自动收起。",risk:"风险低：难点不在技术，在忍住不往里加催办功能。",owner:"主做：记账的人 · 盲测：第一次交作业的人"},
+  en:{name:"Who Hasn't Handed In Yet",desc:"A list that only shows handed-in or not. No nagging, no scoring; it folds itself away after the deadline.",risk:"Low risk: the hard part is resisting the urge to add nagging features.",owner:"Owner: the ledger keeper · Blind tester: a first-time submitter"}},
+ {id:"sub",heat:8,feas:6,orig:8,cost:25,riskPenalty:10,
+  zh:{name:"《阳台也要排班》",desc:"给阳台每盆花排值班表：谁浇水、谁晒太阳，缺勤的盆自己举牌。",risk:"风险：植物状态数据要先定，数据不定原型就是空壳。",owner:"主做：管数据的人 · 盲测：没看过状态表的人"},
+  en:{name:"The Balcony Needs a Roster Too",desc:"Give every balcony plant a duty roster: who waters, who gets sun, and absent pots hold up their own signs.",risk:"Risk: the plant-state data must be fixed first, or the prototype is an empty shell.",owner:"Owner: the data person · Blind tester: someone who has not seen the state table"}}
+];
+const T={
+ zh:{title:"5:20 前收口",lang:"English",
+  intro:"凌晨 4:00，七条候选摆在桌上。你是今晚的主持：80 分钟内选定一条未来 48 小时真做的，其余全部存档，给选定的那条派好主做和盲测，然后收口。展开讨论要花时间，存档也要，逐人表态最费时间且不产生信息。",
+  left:m=>"还剩 "+m+" 分钟",cheer:"逐人表态（-9 分钟）",close:"收口",reset:"重开一晚",
+  heat:"热度",feas:"48h 可行",orig:"原创",discuss:c=>"展开讨论（-"+c+" 分钟）",archive:"存档（-2 分钟）",
+  choose:"选定推进（-10 分钟派人）",chosen:"已选定",archived:"已存档",
+  msgStart:"先看哪条？记住：不是每条都值得展开。",
+  msgDiscuss:n=>"讨论了《"+n+"》，风险写在卡上了。",msgArchive:n=>"《"+n+"》存档，不是不好，是今晚不做。",
+  msgChoose:n=>"选定《"+n+"》，主做和盲测已派好。",msgCheer:"九个人都说「好」。时钟走了 9 分钟，信息一点没多。",
+  msgCheer2:"又表态一轮。还是没人说出新东西。",
+  needChoose:"还不能收口：先选定一条推进。",needArchive:n=>"还不能收口：还有 "+n+" 条没存档——存档排后也是结论，不许不了了之。",
+  late:"5:20 已过。讨论再好，收不了口就是没结论。",
+  resultTitle:"收口结论",score:"分",
+  line1:(n,t)=>"今晚选定《"+n+"》，"+t+" 收口。",
+  lineScore:(a,b,c,d)=>"48 小时可行 "+a+" · 原创 "+b+" · 热度 "+c+" · 风险扣分 "+d,
+  verdictGood:"这就是能交的收口：一条真做、其余存档、派了人、没超时。主持的活不是让所有人说话，是让结论落地。",
+  verdictMid:"收口了，但有代价：要么风险没看清，要么时间花在了表态上。明天 4 点还有一晚。",
+  verdictBad:"结论勉强落地，但这条 48 小时大概率做不完，或者风险会把小样吃掉。选热的，不如选做得完的。",
+  foot:"虚构候选，规则来自真实作息：凌晨 4 点讨论、5:20 前收口、48 小时只做一条、其余存档排后。借用的是卡牌选择与时间预算这类常见零件；收口条件、存档义务、派主做与盲测、表态耗时，是这份作业自己的规则。"},
+ en:{title:"Close by 5:20",lang:"中文",
+  intro:"4:00 a.m. Seven candidates on the table. You host tonight: within 80 minutes, pick one to actually build in the next 48 hours, archive all the rest, assign an owner and a blind tester, then close. Discussion costs time, archiving costs time, and going around for statements costs the most and produces no information.",
+  left:m=>m+" minutes left",cheer:"Go around for statements (-9 min)",close:"Close",reset:"Restart the night",
+  heat:"Heat",feas:"48h feasible",orig:"Originality",discuss:c=>"Discuss (-"+c+" min)",archive:"Archive (-2 min)",
+  choose:"Pick this one (-10 min to assign)",chosen:"Picked",archived:"Archived",
+  msgStart:"Which one first? Not every card deserves a discussion.",
+  msgDiscuss:n=>"Discussed \""+n+"\"; its risk is now on the card.",msgArchive:n=>"\""+n+"\" archived. Not bad, just not tonight.",
+  msgChoose:n=>"Picked \""+n+"\"; owner and blind tester assigned.",msgCheer:"Nine people said \"good\". Nine minutes gone, no new information.",
+  msgCheer2:"Another round of statements. Still nothing new said.",
+  needChoose:"Cannot close yet: pick one to build first.",needArchive:n=>"Cannot close yet: "+n+" cards are neither picked nor archived. Archiving is also a conclusion; nothing may just fizzle out.",
+  late:"Past 5:20. However good the discussion, no close means no conclusion.",
+  resultTitle:"Closing conclusion",score:" pts",
+  line1:(n,t)=>"Tonight's pick: \""+n+"\", closed at "+t+".",
+  lineScore:(a,b,c,d)=>"48h feasibility "+a+" · Originality "+b+" · Heat "+c+" · Risk penalty "+d,
+  verdictGood:"A close you can hand over: one real build, the rest archived, people assigned, on time. Hosting is not getting everyone to talk; it is landing a conclusion.",
+  verdictMid:"Closed, but at a cost: either a risk went unseen or time went to statements. There is another night at 4 a.m. tomorrow.",
+  verdictBad:"A conclusion on paper, but this pick probably will not finish in 48 hours, or its risk will eat the demo. Picking what can be finished beats picking what is hot.",
+  foot:"Fictional candidates; the rules come from a real routine: discuss at 4 a.m., close by 5:20, build one thing in 48 hours, archive the rest. Borrowed parts are common ones (card picking, a time budget); the closing conditions, the duty to archive, assigning owner and blind tester, and statements costing time are this homework's own rules."}
+};
+let lang=(navigator.language||"zh").toLowerCase().startsWith("zh")?"zh":"en";
+let spent=0,cheers=0,done=false;
+const state={};CARDS.forEach(c=>state[c.id]={discussed:false,archived:false,chosen:false});
+const $=id=>document.getElementById(id);
+function clock(){const m=4*60+spent;return Math.floor(m/60)+":"+String(m%60).padStart(2,"0");}
+function spend(n){spent+=n;render();}
+function chosenCard(){return CARDS.find(c=>state[c.id].chosen);}
+function render(){
+ const t=T[lang];
+ document.documentElement.lang=lang==="zh"?"zh":"en";
+ $("title").textContent=t.title;$("intro").textContent=t.intro;$("langBtn").textContent=t.lang;
+ $("clock").textContent=clock();$("clock").classList.toggle("late",spent>BUDGET);
+ $("left").textContent=t.left(Math.max(0,BUDGET-spent));
+ $("meterFill").style.width=Math.max(0,(BUDGET-spent)/BUDGET*100)+"%";
+ $("cheerBtn").textContent=t.cheer;$("closeBtn").textContent=t.close;$("resetBtn").textContent=t.reset;
+ $("cheerBtn").disabled=done||cheers>=2;$("closeBtn").disabled=done;$("foot").textContent=t.foot;
+ const grid=$("grid");grid.innerHTML="";
+ CARDS.forEach(c=>{
+  const s=state[c.id],d=c[lang];
+  const el=document.createElement("article");
+  el.className="card"+(s.archived?" archived":"")+(s.chosen?" chosen":"");
+  el.innerHTML="<h3></h3><div class='desc'></div><div class='stats'>"+
+   "<span class='pill'>"+t.heat+" "+c.heat+"</span><span class='pill'>"+t.feas+" "+c.feas+"</span><span class='pill'>"+t.orig+" "+c.orig+"</span></div>"+
+   (s.discussed?"<div class='risk'></div>":"")+(s.chosen?"<div class='owner'></div>":"")+
+   "<div class='row'></div>";
+  el.querySelector("h3").textContent=d.name;el.querySelector(".desc").textContent=d.desc;
+  if(s.discussed)el.querySelector(".risk").textContent=d.risk;
+  if(s.chosen)el.querySelector(".owner").textContent=d.owner;
+  const row=el.querySelector(".row");
+  const mk=(label,fn,dis)=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.disabled=!!dis;b.onclick=fn;row.appendChild(b);};
+  if(s.archived){mk(t.archived,null,true);}
+  else if(s.chosen){mk(t.chosen,null,true);}
+  else{
+   mk(t.discuss(c.cost),()=>{s.discussed=true;$("msg").textContent=t.msgDiscuss(d.name.replace(/[《》"]/g,""));spend(c.cost);},done||s.discussed);
+   mk(t.archive,()=>{s.archived=true;$("msg").textContent=t.msgArchive(d.name.replace(/[《》"]/g,""));spend(2);},done);
+   mk(t.choose,()=>{s.chosen=true;$("msg").textContent=t.msgChoose(d.name.replace(/[《》"]/g,""));spend(10);},done||!!chosenCard());
+  }
+  grid.appendChild(el);
+ });
+}
+function score(c){
+ const s=state[c.id];
+ const risk=s.discussed?Math.round(c.riskPenalty/2):c.riskPenalty;
+ const timeBonus=Math.max(0,BUDGET-spent);
+ const total=c.feas*6+c.orig*4+c.heat*2-risk+Math.min(15,timeBonus)-cheers*4;
+ return{total,risk};
+}
+$("closeBtn").onclick=()=>{
+ const t=T[lang],c=chosenCard();
+ if(spent>BUDGET){$("msg").textContent=t.late;return;}
+ if(!c){$("msg").textContent=t.needChoose;return;}
+ const open=CARDS.filter(x=>!state[x.id].archived&&!state[x.id].chosen).length;
+ if(open){$("msg").textContent=t.needArchive(open);return;}
+ done=true;const sc=score(c),d=c[lang];
+ const verdict=sc.total>=95?t.verdictGood:(sc.total>=70?t.verdictMid:t.verdictBad);
+ const r=$("result");r.style.display="block";
+ r.innerHTML="<h2></h2><div class='score'></div><p class='l1'></p><p class='l2'></p><p class='l3'></p>";
+ r.querySelector("h2").textContent=t.resultTitle;
+ r.querySelector(".score").textContent=sc.total+t.score;
+ r.querySelector(".l1").textContent=t.line1(d.name.replace(/[《》"]/g,""),clock());
+ r.querySelector(".l2").textContent=t.lineScore(c.feas*6,c.orig*4,c.heat*2,sc.risk);
+ r.querySelector(".l3").textContent=verdict;
+ $("msg").textContent="";render();r.scrollIntoView({behavior:"smooth"});
+};
+$("cheerBtn").onclick=()=>{cheers++;$("msg").textContent=cheers===1?T[lang].msgCheer:T[lang].msgCheer2;spend(9);};
+$("resetBtn").onclick=()=>{spent=0;cheers=0;done=false;CARDS.forEach(c=>state[c.id]={discussed:false,archived:false,chosen:false});$("result").style.display="none";$("msg").textContent=T[lang].msgStart;render();};
+$("langBtn").onclick=()=>{lang=lang==="zh"?"en":"zh";render();};
+$("msg").textContent=T[lang].msgStart;render();
+</script>
+</body>
+</html>
